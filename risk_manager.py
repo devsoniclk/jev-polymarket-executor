@@ -6,7 +6,9 @@ import json
 import time
 import logging
 from typing import Dict, Optional, Any
-from datetime import datetime
+from datetime import datetime, timezone
+
+from timeutil import parse_utc
 
 log = logging.getLogger(__name__)
 
@@ -146,15 +148,14 @@ class RiskManager:
         if not end_date_str:
             return {"safe": True, "seconds_remaining": float("inf")}
 
-        try:
-            # Parse ISO format
-            end_dt = datetime.fromisoformat(end_date_str.replace("Z", "+00:00").replace("+00:00", ""))
-            now = datetime.utcnow()
-            remaining = (end_dt - now).total_seconds()
-            safe = remaining > self.expiry_buffer_seconds
-            return {"safe": safe, "seconds_remaining": remaining}
-        except Exception:
-            return {"safe": True, "seconds_remaining": float("inf")}
+        end_dt = parse_utc(end_date_str)
+        if end_dt is None:
+            # An end date we cannot read is not proof the market is far from expiry.
+            return {"safe": False, "seconds_remaining": None,
+                    "reason": f"Unreadable end date: {end_date_str!r}"}
+        remaining = (end_dt - datetime.now(timezone.utc)).total_seconds()
+        safe = remaining > self.expiry_buffer_seconds
+        return {"safe": safe, "seconds_remaining": remaining}
 
     def record_trade_result(self, pnl: float):
         """Record a trade result for circuit breaker tracking."""
