@@ -7,7 +7,9 @@ import os
 import logging
 import glob
 from typing import Dict, List, Optional, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+from timeutil import parse_utc
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,7 @@ def _read_jsonl(path: str, max_age_seconds: int = 3600) -> List[Dict]:
     entries = []
     if not os.path.exists(path):
         return entries
-    cutoff = datetime.utcnow() - timedelta(seconds=max_age_seconds)
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)
     try:
         with open(path, "r") as f:
             for line in f:
@@ -43,11 +45,10 @@ def _read_jsonl(path: str, max_age_seconds: int = 3600) -> List[Dict]:
                     entry = json.loads(line)
                     ts = entry.get("timestamp") or entry.get("ts") or entry.get("time")
                     if ts:
-                        try:
-                            entry_time = datetime.fromisoformat(str(ts).replace("Z", "+00:00").replace("+00:00", ""))
-                        except Exception:
-                            entry_time = datetime.utcnow()
-                        if entry_time < cutoff:
+                        entry_time = parse_utc(ts)
+                        # Skip entries whose age we cannot tell, so an old
+                        # signal never counts as fresh.
+                        if entry_time is None or entry_time < cutoff:
                             continue
                     entries.append(entry)
                 except json.JSONDecodeError:
